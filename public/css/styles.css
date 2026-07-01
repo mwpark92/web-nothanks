@@ -1,0 +1,462 @@
+:root {
+  --bg: #141b30;
+  --bg2: #1b2440;
+  --panel: #232e50;
+  --panel-lite: #2c3860;
+  --line: #37436e;
+  --text: #eef1fb;
+  --muted: #9aa6cf;
+  --accent: #ffd257;
+  --accent2: #6c8cff;
+  --take: #ff6b6b;
+  --pass: #3ecf8e;
+  --danger: #ff5a5a;
+  --radius: 16px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  height: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo",
+    "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  background: radial-gradient(120% 90% at 50% 0%, var(--bg2), var(--bg));
+  color: var(--text);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  height: 100dvh;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+/* ===== 화면 전환 ===== */
+.screen {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  padding: calc(12px + var(--safe-top)) 14px calc(12px + var(--safe-bottom));
+}
+.screen.active { display: flex; }
+
+/* ===== 시작 화면 ===== */
+#setup { justify-content: center; align-items: center; }
+.setup-card {
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 26px 22px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+}
+.logo {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.05;
+  text-align: center;
+}
+.logo span {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 3px;
+  margin-top: 4px;
+}
+.tagline { text-align: center; color: var(--muted); margin: 8px 0 22px; font-size: 14px; }
+
+.field { margin-bottom: 18px; }
+.field > label {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.field input {
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+}
+.field input:focus { border-color: var(--accent2); }
+
+.seg {
+  display: flex;
+  gap: 6px;
+  background: var(--bg2);
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.seg button {
+  flex: 1;
+  padding: 11px 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.seg button.active { background: var(--accent2); color: #fff; }
+
+.btn-primary {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--accent), #f6bf3a);
+  color: #3a2c00;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.btn-primary.big { margin-top: 6px; }
+.btn-primary:active { transform: translateY(1px); }
+.btn-text {
+  width: 100%;
+  margin-top: 12px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* ===== 게임 상단바 ===== */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.icon-btn {
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 18px;
+  cursor: pointer;
+}
+.deck-info {
+  font-size: 14px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 8px 16px;
+  border-radius: 20px;
+}
+.deck-info span { color: var(--accent); font-weight: 800; font-size: 16px; }
+
+/* ===== 상대 영역 ===== */
+.opponents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.opp {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 7px 8px;
+  min-width: 0;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.opp.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(255, 210, 87, 0.35);
+}
+.opp-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.opp-name { overflow: hidden; text-overflow: ellipsis; }
+.opp-chips {
+  color: var(--accent);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.opp-empty { color: var(--muted); font-size: 10px; opacity: 0.6; }
+.opp-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 5px;
+  min-height: 4px;
+}
+.mini-run {
+  display: flex;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+.mini {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 4px;
+  color: #fff;
+  background: var(--panel-lite);
+}
+.mini.counted { background: var(--accent2); }
+
+/* ===== 테이블(가운데 카드) ===== */
+.table {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 0;
+}
+.turn-banner {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+  min-height: 22px;
+  text-align: center;
+}
+.turn-banner.mine { color: var(--accent); }
+
+.card-area {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.play-card {
+  width: 128px;
+  height: 176px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #fdfdff, #e7ebf7);
+  color: #1b2440;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  border: 3px solid #fff;
+  position: relative;
+}
+.play-card .card-num {
+  font-size: 60px;
+  font-weight: 800;
+  letter-spacing: -2px;
+}
+.play-card::before,
+.play-card::after {
+  content: attr(data-num);
+  position: absolute;
+  font-size: 15px;
+  font-weight: 800;
+  color: #1b2440;
+}
+.play-card::before { top: 8px; left: 11px; }
+.play-card::after { bottom: 8px; right: 11px; transform: rotate(180deg); }
+.play-card.deal { animation: dealIn 0.28s ease; }
+@keyframes dealIn {
+  from { transform: translateY(-16px) scale(0.9); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.play-card.empty { opacity: 0.25; }
+
+.pot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: 220px;
+  min-height: 26px;
+}
+.chip {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe9a8, var(--accent));
+  border: 2px solid #b9891f;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pot-count {
+  align-self: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--accent);
+  margin-left: 4px;
+}
+
+/* ===== 내 영역 ===== */
+.me {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.me.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(255, 210, 87, 0.35);
+}
+.me-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 800;
+  margin-bottom: 7px;
+}
+.me-chips { color: var(--accent); font-size: 13px; }
+.me-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 6px;
+}
+.me-run {
+  display: flex;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.14);
+}
+.me-card {
+  font-size: 13px;
+  font-weight: 800;
+  padding: 4px 7px;
+  color: #fff;
+  background: var(--panel-lite);
+}
+.me-card.counted { background: var(--accent2); }
+
+/* ===== 액션 버튼 ===== */
+.actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.actions button {
+  flex: 1;
+  border: none;
+  border-radius: 15px;
+  padding: 13px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: transform 0.1s, opacity 0.2s;
+}
+.actions button:active { transform: translateY(2px); }
+.actions button:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-title { font-size: 18px; font-weight: 800; }
+.btn-sub { font-size: 11px; opacity: 0.85; }
+.btn-pass { background: linear-gradient(180deg, #4be2a0, var(--pass)); color: #06341f; }
+.btn-take { background: linear-gradient(180deg, #ff8585, var(--take)); color: #4a0808; }
+
+/* ===== 로그 ===== */
+.log {
+  height: 40px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+.log .hl { color: var(--accent); font-weight: 700; }
+
+/* ===== 결과 화면 ===== */
+#result { justify-content: center; }
+.result-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 24px 20px;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+}
+#resultTitle { text-align: center; font-size: 26px; margin-bottom: 18px; }
+.standings { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+.rank-row.win { border-color: var(--accent); background: rgba(255,210,87,0.08); }
+.rank-row.me-row { outline: 2px solid var(--accent2); }
+.rank-badge {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  background: var(--panel-lite);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 14px;
+  flex-shrink: 0;
+}
+.rank-row.win .rank-badge { background: var(--accent); color: #3a2c00; }
+.rank-name { flex: 1; font-weight: 700; font-size: 15px; }
+.rank-detail { font-size: 11px; color: var(--muted); }
+.rank-score { font-size: 20px; font-weight: 800; }
+
+/* ===== 규칙 모달 ===== */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 50;
+}
+.modal.open { display: flex; }
+.modal-inner {
+  width: 100%;
+  max-width: 460px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 22px;
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+.modal-inner h2 { margin-bottom: 14px; }
+.rules { list-style: none; display: flex; flex-direction: column; gap: 11px; margin-bottom: 18px; }
+.rules li { font-size: 14px; line-height: 1.5; color: var(--text); padding-left: 4px; }
+.rules b { color: var(--accent); }
+
+@media (max-height: 680px) {
+  .play-card { width: 104px; height: 144px; }
+  .play-card .card-num { font-size: 48px; }
+  .log { height: 28px; }
+}
