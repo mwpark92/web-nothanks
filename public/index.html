@@ -4,27 +4,38 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1b2440" />
-  <meta name="description" content="보드게임 노 땡스를 웹으로. AI와 겨루는 모바일 친화적 카드 게임." />
+  <meta name="description" content="보드게임 노 땡스를 웹으로. 친구와 온라인으로, 또는 AI와 겨루는 모바일 친화적 카드 게임." />
   <title>노 땡스 · No Thanks!</title>
   <link rel="stylesheet" href="./css/styles.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🃏</text></svg>" />
 </head>
 <body>
   <div id="app">
-    <!-- 시작 화면 -->
-    <section id="setup" class="screen active">
+    <!-- 홈 화면 -->
+    <section id="home" class="screen active">
       <div class="setup-card">
         <h1 class="logo">노 땡스<span>No Thanks!</span></h1>
         <p class="tagline">낮은 점수가 이기는 두뇌 카드 게임</p>
 
         <div class="field">
           <label>내 이름</label>
-          <input id="playerName" type="text" maxlength="10" placeholder="나" value="나" />
+          <input id="playerName" type="text" maxlength="10" placeholder="플레이어" />
         </div>
 
+        <button id="toOnlineBtn" class="btn-primary big">🌐 온라인 플레이</button>
+        <button id="toSoloBtn" class="btn-secondary big">🤖 혼자 연습 (AI와)</button>
+        <button id="rulesBtn" class="btn-text">게임 규칙 보기</button>
+      </div>
+    </section>
+
+    <!-- 혼자 연습 설정 -->
+    <section id="solo" class="screen">
+      <div class="setup-card">
+        <button class="back" data-back="home">← 뒤로</button>
+        <h2 class="sub-title">혼자 연습</h2>
         <div class="field">
           <label>상대 수 (AI)</label>
-          <div class="seg" id="opponentSeg" role="group" aria-label="상대 수">
+          <div class="seg" id="opponentSeg" role="group">
             <button data-val="2" class="active">2</button>
             <button data-val="3">3</button>
             <button data-val="4">4</button>
@@ -32,28 +43,79 @@
             <button data-val="6">6</button>
           </div>
         </div>
-
         <div class="field">
           <label>난이도</label>
-          <div class="seg" id="difficultySeg" role="group" aria-label="난이도">
+          <div class="seg" id="soloDifficultySeg" role="group">
             <button data-val="easy">쉬움</button>
             <button data-val="normal" class="active">보통</button>
             <button data-val="hard">어려움</button>
           </div>
         </div>
+        <button id="startSoloBtn" class="btn-primary big">게임 시작</button>
+      </div>
+    </section>
 
-        <button id="startBtn" class="btn-primary big">게임 시작</button>
-        <button id="rulesBtn" class="btn-text">게임 규칙 보기</button>
+    <!-- 온라인 로비 -->
+    <section id="online" class="screen">
+      <div class="setup-card">
+        <button class="back" data-back="home">← 뒤로</button>
+        <h2 class="sub-title">온라인 플레이</h2>
+        <p class="hint">방을 만들어 코드를 공유하거나, 친구의 방 코드로 참가하세요.</p>
+
+        <button id="createRoomBtn" class="btn-primary big">＋ 새 방 만들기</button>
+
+        <div class="divider"><span>또는</span></div>
+
+        <div class="field">
+          <label>방 코드로 참가</label>
+          <div class="join-row">
+            <input id="joinCode" type="text" maxlength="4" placeholder="ABCD"
+              autocomplete="off" autocapitalize="characters" />
+            <button id="joinRoomBtn" class="btn-secondary">참가</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 대기실 -->
+    <section id="lobby" class="screen">
+      <div class="setup-card">
+        <button class="back" data-back="leave">← 나가기</button>
+        <h2 class="sub-title">대기실</h2>
+
+        <div class="room-code" id="roomCodeBox">
+          <div class="rc-label">방 코드</div>
+          <div class="rc-value" id="roomCode">----</div>
+          <button id="copyCodeBtn" class="btn-secondary sm">코드 복사</button>
+        </div>
+
+        <div class="field host-only">
+          <label>난이도 (AI)</label>
+          <div class="seg" id="lobbyDifficultySeg" role="group">
+            <button data-val="easy">쉬움</button>
+            <button data-val="normal">보통</button>
+            <button data-val="hard">어려움</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>참가자 <span id="playerCount">0</span></label>
+          <div id="lobbyPlayers" class="lobby-players"></div>
+        </div>
+
+        <div class="host-only">
+          <button id="addBotBtn" class="btn-secondary">＋ 봇 추가</button>
+          <button id="startGameBtn" class="btn-primary big">게임 시작</button>
+        </div>
+        <p id="waitHostMsg" class="hint guest-only" style="display:none">방장이 게임을 시작하기를 기다리는 중…</p>
       </div>
     </section>
 
     <!-- 게임 화면 -->
     <section id="game" class="screen">
       <header class="topbar">
-        <button id="menuBtn" class="icon-btn" aria-label="메뉴">✕</button>
-        <div class="deck-info">
-          <span id="deckCount">24</span>장 남음
-        </div>
+        <button id="menuBtn" class="icon-btn" aria-label="나가기">✕</button>
+        <div class="deck-info"><span id="deckCount">24</span>장 남음</div>
         <button id="helpBtn" class="icon-btn" aria-label="규칙">?</button>
       </header>
 
@@ -62,9 +124,7 @@
       <div class="table">
         <div id="turnBanner" class="turn-banner">차례</div>
         <div id="cardArea" class="card-area">
-          <div id="currentCard" class="play-card">
-            <span class="card-num">–</span>
-          </div>
+          <div id="currentCard" class="play-card"><span class="card-num">–</span></div>
           <div id="pot" class="pot" aria-label="쌓인 칩"></div>
         </div>
       </div>
@@ -91,9 +151,13 @@
         <h2 id="resultTitle">게임 종료</h2>
         <div id="standings" class="standings"></div>
         <button id="againBtn" class="btn-primary big">다시 하기</button>
+        <button id="exitBtn" class="btn-text">홈으로</button>
       </div>
     </section>
   </div>
+
+  <!-- 연결 상태 배너 -->
+  <div id="connBanner" class="conn-banner">연결이 끊겼습니다. 다시 연결 중…</div>
 
   <!-- 규칙 모달 -->
   <div id="rulesModal" class="modal">
@@ -111,6 +175,7 @@
     </div>
   </div>
 
+  <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

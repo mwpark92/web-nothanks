@@ -1,9 +1,10 @@
 # 노 땡스 (No Thanks!) · 웹 버전
 
-보드게임 **노 땡스**를 웹에서 즐기는 모바일 친화적 싱글플레이어 버전입니다.
-AI 상대(2~6명)와 겨루며, 별도 빌드 과정 없이 바닐라 JS로 동작합니다.
+보드게임 **노 땡스**를 웹에서 즐기는 모바일 친화적 카드 게임입니다.
+친구와 **온라인 실시간 멀티플레이**(방 코드 공유)로 즐기거나, **AI와 혼자 연습**할 수 있습니다.
+별도 빌드 과정 없이 바닐라 JS로 동작하며, 게임 상태는 서버가 권위적으로 관리합니다.
 
-<img src="https://img.shields.io/badge/runtime-Node%2018%2B-informational" alt="node"> <img src="https://img.shields.io/badge/deploy-Render-46E3B7" alt="render">
+<img src="https://img.shields.io/badge/runtime-Node%2018%2B-informational" alt="node"> <img src="https://img.shields.io/badge/realtime-Socket.IO-black" alt="socket.io"> <img src="https://img.shields.io/badge/deploy-Render-46E3B7" alt="render">
 
 ## 게임 규칙
 
@@ -16,6 +17,31 @@ AI 상대(2~6명)와 겨루며, 별도 빌드 과정 없이 바닐라 JS로 동�
 - **점수 계산** — (카드 값의 합) − (칩 개수). 단, **연속된 카드는 가장 낮은 값만** 계산합니다.
   예를 들어 5·6·7을 모두 가지고 있으면 5점으로만 칩니다.
 
+## 플레이 방법
+
+### 온라인 멀티플레이 (3~7인)
+1. **온라인 플레이 → 새 방 만들기** 로 방을 생성하면 4자리 방 코드가 나옵니다.
+2. 친구에게 코드(또는 `코드 복사`로 얻은 `/?room=CODE` 링크)를 공유합니다.
+3. 친구는 **온라인 플레이** 에서 코드를 입력해 참가합니다.
+4. 방장은 필요 시 **봇을 추가**해 인원을 채우고(최소 3명), **게임 시작** 을 누릅니다.
+
+### 혼자 연습
+- **혼자 연습** 에서 상대 AI 수(2~6)와 난이도(쉬움/보통/어려움)를 고르고 바로 시작합니다.
+
+> 게임 도중 접속이 끊겨도 같은 기기에서 다시 접속하면 자동으로 방에 복귀합니다.
+> 복귀 전까지는 AI가 해당 플레이어의 차례를 대신 진행해 게임이 멈추지 않습니다.
+
+## 아키텍처
+
+게임 상태는 **서버가 권위적으로 보유**하고 Socket.IO로 실시간 동기화합니다.
+노 땡스는 모든 정보(카드·칩·팟)가 공개되므로 전원에게 동일한 상태 스냅샷을 브로드캐스트합니다.
+
+- `public/js/engine.js` — 순수 게임 로직. **서버와 브라우저, 테스트가 함께 사용**합니다.
+- `server/rooms.js` — 방(room) 관리자. 방 생성/참가/시작, 턴 검증, 봇·이탈자 자동 진행, 재접속 처리.
+- `public/js/app.js` — 서버 스냅샷을 받아 화면을 렌더링하고, 사용자 액션을 소켓 이벤트로 전송.
+
+혼자 연습도 "봇으로 채운 방"으로 처리되어 **온라인/오프라인이 하나의 코드 경로**로 동작합니다.
+
 ## 로컬에서 실행
 
 ```bash
@@ -24,11 +50,11 @@ npm start
 # http://localhost:3000
 ```
 
-개발 편의 옵션: URL에 `?fast=1` 을 붙이면 AI 행동 딜레이가 짧아져 빠르게 테스트할 수 있습니다.
+같은 기기에서 여러 탭을 열거나 다른 기기에서 접속해 멀티플레이를 확인할 수 있습니다.
 
 ## 테스트
 
-게임 엔진(덱 구성, 점수 계산, 턴 진행, AI 판단)에 대한 단위 테스트가 있습니다.
+게임 엔진(덱 구성, 점수 계산, 턴 진행, AI 판단, 순위)에 대한 단위 테스트가 있습니다.
 
 ```bash
 npm test
@@ -44,22 +70,24 @@ npm test
    - Start: `npm start`
    - Health check: `/healthz`
 
-수동으로 설정하는 경우에도 동일하게 **Web Service**로 만들고 위 명령을 지정하면 됩니다.
+Socket.IO는 WebSocket을 사용하며 Render Web Service에서 그대로 동작합니다.
 서버는 `PORT` 환경 변수를 자동으로 사용합니다(Render가 주입).
+
+> 참고: 게임 상태를 프로세스 메모리에 보관하므로 단일 인스턴스로 운영하세요.
+> 여러 인스턴스로 확장하려면 sticky session 또는 공용 상태 저장소(예: Redis 어댑터)가 필요합니다.
 
 ## 프로젝트 구조
 
 ```
 web-nothanks/
-├─ server.js              # Express 정적 서버 + /healthz
+├─ server.js              # Express + Socket.IO 서버, /healthz
+├─ server/rooms.js        # 방/게임 상태 관리(서버 권위), 봇·재접속 처리
 ├─ render.yaml            # Render Blueprint 설정
 ├─ public/
-│  ├─ index.html          # 화면(시작/게임/결과) + 규칙 모달
+│  ├─ index.html          # 화면(홈/온라인/대기실/게임/결과) + 규칙 모달
 │  ├─ css/styles.css      # 모바일 우선 스타일
 │  └─ js/
-│     ├─ engine.js        # 순수 게임 로직 (브라우저·테스트 공용)
-│     └─ app.js           # UI 렌더링 및 게임 진행 제어
+│     ├─ engine.js        # 순수 게임 로직 (서버·브라우저·테스트 공용)
+│     └─ app.js           # 서버 상태 렌더링 및 소켓 통신
 └─ test/engine.test.js    # 엔진 단위 테스트 (node --test)
 ```
-
-핵심 게임 로직(`public/js/engine.js`)은 UI와 분리된 순수 모듈이라 테스트와 브라우저에서 함께 사용됩니다.
