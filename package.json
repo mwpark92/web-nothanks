@@ -1,0 +1,17 @@
+{
+  "name": "web-nothanks",
+  "version": "1.0.0",
+  "description": "웹으로 즐기는 보드게임 노 땡스(No Thanks!) - 모바일 친화적 싱글플레이어",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "license": "MIT"
+}
