@@ -8,6 +8,9 @@ const MAX_PLAYERS = 7;
 const MIN_PLAYERS = 3;
 const ROOM_TTL_MS = 1000 * 60 * 60; // 마지막 활동 후 1시간 뒤 정리
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 혼동되는 글자(I,O,0,1) 제외
+const ALLOWED_EMOTES = ['👍', '😂', '😮', '😢', '🎉', '🔥', '😡', '🤔'];
+const CHAT_HISTORY_MAX = 60;
+const CHAT_MAX_LEN = 200;
 
 export class GameServer {
   constructor(io) {
@@ -35,6 +38,7 @@ export class GameServer {
       hostClientId,
       difficulty,
       seats: [], // { clientId, name, isBot, connected }
+      chat: [], // 최근 텍스트 메시지 기록(재접속 복원용)
       game: null,
       started: false,
       lastEvent: null,
@@ -79,6 +83,8 @@ export class GameServer {
     socket.on('room:leave', (p, cb) => this.handle(() => this.leave(socket), cb));
     socket.on('game:take', (p, cb) => this.handle(() => this.move(socket, 'take'), cb));
     socket.on('game:pass', (p, cb) => this.handle(() => this.move(socket, 'pass'), cb));
+    socket.on('chat:send', (p, cb) => this.handle(() => this.chatSend(socket, p), cb));
+    socket.on('chat:emote', (p, cb) => this.handle(() => this.chatEmote(socket, p), cb));
     socket.on('disconnect', () => this.onDisconnect(socket));
   }
 
@@ -94,6 +100,10 @@ export class GameServer {
   bind(socket, code, clientId) {
     this.sockets.set(socket.id, { code, clientId });
     socket.join(code);
+  }
+
+  sendChatHistory(socket, room) {
+    if (room.chat.length) this.io.to(socket.id).emit('chat:history', { messages: room.chat });
   }
 
   // ---------- 방 조작 ----------
@@ -120,6 +130,7 @@ export class GameServer {
     this.bind(socket, room.code, clientId);
     this.touch(room);
     this.broadcast(room);
+    this.sendChatHistory(socket, room);
     return { code: room.code };
   }
 
@@ -132,6 +143,7 @@ export class GameServer {
     this.bind(socket, room.code, clientId);
     this.touch(room);
     this.broadcast(room);
+    this.sendChatHistory(socket, room);
     this.scheduleAI(room); // 내 차례가 자동 진행 중이었다면 멈추도록 재평가
     return { code: room.code };
   }
@@ -259,6 +271,31 @@ export class GameServer {
       card: ev.card ?? null,
       chips: ev.chips ?? 0,
     };
+  }
+
+  // ---------- 채팅 / 이모티콘 ----------
+  chatSend(socket, { text } = {}) {
+    const { room, clientId } = this.ctx(socket);
+    const seat = this.seatOf(room, clientId);
+    if (!seat) throw new Error('세션이 없습니다.');
+    const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LEN);
+    if (!clean) return;
+    const msg = { id: msgId(), clientId, name: seat.name, kind: 'chat', text: clean, ts: Date.now() };
+    room.chat.push(msg);
+    if (room.chat.length > CHAT_HISTORY_MAX) room.chat.shift();
+    this.touch(room);
+    this.io.to(room.code).emit('chat:msg', msg);
+  }
+
+  chatEmote(socket, { emote } = {}) {
+    const { room, clientId } = this.ctx(socket);
+    const seat = this.seatOf(room, clientId);
+    if (!seat) throw new Error('세션이 없습니다.');
+    if (!ALLOWED_EMOTES.includes(emote)) return; // 허용된 이모티콘만
+    const msg = { id: msgId(), clientId, name: seat.name, kind: 'emote', emote, ts: Date.now() };
+    this.touch(room);
+    // 이모티콘은 일회성(기록에 남기지 않음)
+    this.io.to(room.code).emit('chat:msg', msg);
   }
 
   // ---------- 이탈/재접속 ----------
@@ -397,6 +434,9 @@ function cleanName(name) {
 }
 function safeDifficulty(d) {
   return ['easy', 'normal', 'hard'].includes(d) ? d : 'normal';
+}
+function msgId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 function requireFields(clientId, name) {
   if (!clientId) throw new Error('clientId가 필요합니다.');

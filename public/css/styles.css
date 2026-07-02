@@ -625,3 +625,153 @@ input { user-select: text; -webkit-user-select: text; }
   .turn-banner.mine,
   .play-card.deal { animation: none; }
 }
+
+/* ===== 채팅 / 이모티콘 ===== */
+.btn-primary.sm { width: auto; padding: 0 16px; font-size: 15px; }
+#lobbyChatBtn { position: relative; margin-bottom: 10px; }
+
+/* 안 읽음 배지 */
+.badge {
+  display: none;
+  position: absolute;
+  top: -3px; right: -3px;
+  min-width: 10px; height: 10px;
+  border-radius: 6px;
+  background: var(--danger);
+  border: 2px solid var(--bg);
+}
+.badge.show { display: block; }
+.icon-btn { position: relative; }
+
+/* 하단 시트 */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.sheet.open { opacity: 1; pointer-events: auto; }
+.sheet-panel {
+  width: 100%;
+  max-width: 520px;
+  background: var(--panel);
+  border-radius: 20px 20px 0 0;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  padding: 14px 14px calc(14px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  max-height: 80dvh;
+  transform: translateY(100%);
+  transition: transform 0.25s ease;
+}
+.sheet.open .sheet-panel { transform: none; }
+.sheet-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 16px; font-weight: 800; margin-bottom: 10px;
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 180px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 4px 2px;
+}
+.chat-empty { color: var(--muted); font-size: 13px; text-align: center; margin: auto; }
+.cm { display: flex; flex-direction: column; max-width: 78%; }
+.cm.mine { align-self: flex-end; align-items: flex-end; }
+.cm-name { font-size: 11px; color: var(--muted); margin: 0 4px 2px; }
+.cm-bubble {
+  background: var(--panel-lite);
+  padding: 8px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.cm.mine .cm-bubble { background: var(--accent2); color: #fff; }
+.cm.sys { align-self: center; }
+.cm.sys .cm-bubble { background: transparent; color: var(--muted); font-size: 12px; padding: 2px; }
+.cm.emote-line { flex-direction: row; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; }
+.cm.emote-line.mine { align-self: flex-end; }
+.cm-emote { font-size: 22px; }
+
+/* 이모티콘 빠른 버튼 */
+.emote-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 2px;
+  margin: 8px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  -webkit-overflow-scrolling: touch;
+}
+.emote-bar button {
+  flex: 0 0 auto;
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  font-size: 24px;
+  cursor: pointer;
+}
+.emote-bar button:active { transform: scale(0.9); background: var(--panel-lite); }
+
+.chat-input-row { display: flex; gap: 8px; align-items: stretch; }
+.chat-input-row input {
+  flex: 1 1 auto; min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+}
+.chat-input-row input:focus { border-color: var(--accent2); }
+.chat-input-row button { flex: 0 0 auto; }
+
+/* 떠오르는 이모티콘 */
+.emote-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 75;
+  overflow: hidden;
+}
+.float-emote {
+  position: absolute;
+  bottom: 22%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+  animation: floatUp 2s ease-out forwards;
+}
+.float-emote .fe-emoji { font-size: 52px; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.4)); }
+.float-emote .fe-name {
+  font-size: 12px; font-weight: 700; color: var(--text);
+  background: rgba(0,0,0,0.45); padding: 2px 8px; border-radius: 10px; margin-top: 2px;
+}
+@keyframes floatUp {
+  0% { opacity: 0; transform: translateX(-50%) translateY(20px) scale(0.6); }
+  15% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.1); }
+  30% { transform: translateX(-50%) translateY(-6px) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-120px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .float-emote { animation: floatUpReduced 1.6s ease-out forwards; }
+  @keyframes floatUpReduced { 0%,80% { opacity: 1; } 100% { opacity: 0; } }
+}

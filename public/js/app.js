@@ -1,6 +1,7 @@
 import { groupRuns } from './engine.js';
 
 const $ = (sel) => document.querySelector(sel);
+const EMOTES = ['👍', '😂', '😮', '😢', '🎉', '🔥', '😡', '🤔']; // 서버 허용 목록과 일치
 
 // ---------- 클라이언트 식별자 (재접속용) ----------
 function getClientId() {
@@ -20,6 +21,9 @@ const state = {
   code: null, // 현재 방 코드
   soloOpponents: 2,
   soloDifficulty: 'normal',
+  chatOpen: false,
+  unread: 0,
+  hasChat: false, // 사람이 2명 이상 → 채팅 사용 가능
 };
 
 // ---------- 화면 전환 ----------
@@ -56,6 +60,8 @@ function connect() {
   });
 
   socket.on('room:state', (snap) => onRoomState(snap));
+  socket.on('chat:history', ({ messages }) => renderHistory(messages || []));
+  socket.on('chat:msg', (msg) => onChatMsg(msg));
 }
 
 function emit(event, payload) {
@@ -70,6 +76,8 @@ function onRoomState(snap) {
   state.code = snap.code;
   localStorage.setItem('nt_room', snap.code);
 
+  updateChatAvailability(snap);
+
   if (snap.finished) {
     renderResult(snap);
     showScreen('result');
@@ -80,6 +88,16 @@ function onRoomState(snap) {
     renderLobby(snap);
     showScreen('lobby');
   }
+}
+
+// 사람이 2명 이상일 때만 채팅 노출(솔로에선 숨김)
+function updateChatAvailability(snap) {
+  const humans = snap.players.filter((p) => !p.isBot).length;
+  state.hasChat = humans > 1;
+  const show = state.hasChat ? '' : 'none';
+  $('#chatBtn').style.display = show;
+  $('#lobbyChatBtn').style.display = show;
+  if (!state.hasChat) closeChat();
 }
 
 function me(snap) {
@@ -301,12 +319,100 @@ function escapeHtml(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ---------- 채팅 / 이모티콘 ----------
+function openChat() {
+  if (!state.hasChat) return;
+  state.chatOpen = true;
+  state.unread = 0;
+  updateBadges();
+  $('#chatSheet').classList.add('open');
+  scrollChatToBottom();
+  setTimeout(() => $('#chatInput').focus(), 250);
+}
+function closeChat() {
+  state.chatOpen = false;
+  $('#chatSheet').classList.remove('open');
+}
+function updateBadges() {
+  const show = state.unread > 0 && !state.chatOpen;
+  $('#chatBadge').classList.toggle('show', show);
+  $('#lobbyChatBadge').classList.toggle('show', show);
+}
+function scrollChatToBottom() {
+  const box = $('#chatMessages');
+  box.scrollTop = box.scrollHeight;
+}
+function ensureChatNotEmpty() {
+  const box = $('#chatMessages');
+  if (!box.querySelector('.cm')) {
+    box.innerHTML = '<div class="chat-empty">아직 메시지가 없어요.<br>인사를 건네보세요 👋</div>';
+  }
+}
+function renderHistory(messages) {
+  const box = $('#chatMessages');
+  box.innerHTML = '';
+  messages.forEach((m) => appendMessage(m, false));
+  ensureChatNotEmpty();
+  scrollChatToBottom();
+}
+function appendMessage(msg, autoscroll = true) {
+  const box = $('#chatMessages');
+  const empty = box.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  const mine = msg.clientId === state.clientId;
+  const el = document.createElement('div');
+  if (msg.kind === 'emote') {
+    el.className = 'cm emote-line' + (mine ? ' mine' : '');
+    el.innerHTML = `<span class="cm-name">${escapeHtml(msg.name)}</span><span class="cm-emote">${msg.emote}</span>`;
+  } else {
+    el.className = 'cm' + (mine ? ' mine' : '');
+    el.innerHTML = `${mine ? '' : `<span class="cm-name">${escapeHtml(msg.name)}</span>`}<span class="cm-bubble">${escapeHtml(msg.text)}</span>`;
+  }
+  box.appendChild(el);
+  if (autoscroll) scrollChatToBottom();
+}
+function onChatMsg(msg) {
+  appendMessage(msg);
+  if (msg.kind === 'emote') {
+    floatEmote(msg);
+  } else if (!state.chatOpen && msg.clientId !== state.clientId) {
+    state.unread += 1;
+    updateBadges();
+  }
+}
+function floatEmote(msg) {
+  const overlay = $('#emoteOverlay');
+  const el = document.createElement('div');
+  el.className = 'float-emote';
+  el.style.left = (20 + Math.random() * 60) + '%'; // 화면 가로 20~80% 랜덤
+  el.innerHTML = `<div class="fe-emoji">${msg.emote}</div><div class="fe-name">${escapeHtml(msg.name)}</div>`;
+  overlay.appendChild(el);
+  setTimeout(() => el.remove(), 2100);
+}
+function sendChat() {
+  const input = $('#chatInput');
+  const text = input.value;
+  if (!text.trim()) return;
+  state.socket.emit('chat:send', { text });
+  input.value = '';
+  input.focus();
+}
+function sendEmote(emote) {
+  state.socket.emit('chat:emote', { emote });
+  vibrate(15);
+}
+
 // ---------- 방 나가기 ----------
 function leaveRoom() {
   if (state.socket) state.socket.emit('room:leave');
   state.code = null;
   state.room = null;
   wasMyTurn = false;
+  state.unread = 0;
+  state.hasChat = false;
+  closeChat();
+  updateBadges();
+  $('#chatMessages').innerHTML = '';
   localStorage.removeItem('nt_room');
   showScreen('home');
 }
@@ -468,6 +574,23 @@ function init() {
   $('#helpBtn').addEventListener('click', openRules);
   $('#closeRules').addEventListener('click', closeRules);
   rulesModal.addEventListener('click', (e) => { if (e.target === rulesModal) closeRules(); });
+
+  // 채팅 / 이모티콘
+  const emoteBar = $('#emoteBar');
+  EMOTES.forEach((e) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = e;
+    b.setAttribute('aria-label', `${e} 보내기`);
+    b.addEventListener('click', () => sendEmote(e));
+    emoteBar.appendChild(b);
+  });
+  $('#chatBtn').addEventListener('click', openChat);
+  $('#lobbyChatBtn').addEventListener('click', openChat);
+  $('#chatClose').addEventListener('click', closeChat);
+  $('#chatSend').addEventListener('click', sendChat);
+  $('#chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+  $('#chatSheet').addEventListener('click', (e) => { if (e.target === $('#chatSheet')) closeChat(); });
 
   // 저장된 방이 있으면 재접속 시도(connect 핸들러에서 처리)
   state.code = localStorage.getItem('nt_room');
