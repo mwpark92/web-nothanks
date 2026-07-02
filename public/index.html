@@ -19,7 +19,8 @@
 
         <div class="field">
           <label>내 이름</label>
-          <input id="playerName" type="text" maxlength="10" placeholder="플레이어" />
+          <input id="playerName" type="text" maxlength="10" placeholder="플레이어"
+            autocomplete="off" enterkeyhint="done" />
         </div>
 
         <button id="toOnlineBtn" class="btn-primary big">🌐 온라인 플레이</button>
@@ -70,7 +71,8 @@
           <label>방 코드로 참가</label>
           <div class="join-row">
             <input id="joinCode" type="text" maxlength="4" placeholder="ABCD"
-              autocomplete="off" autocapitalize="characters" />
+              autocomplete="off" autocapitalize="characters" autocorrect="off"
+              spellcheck="false" enterkeyhint="go" aria-label="방 코드" />
             <button id="joinRoomBtn" class="btn-secondary">참가</button>
           </div>
         </div>
@@ -158,6 +160,20 @@
 
   <!-- 연결 상태 배너 -->
   <div id="connBanner" class="conn-banner">연결이 끊겼습니다. 다시 연결 중…</div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- 확인 대화상자 -->
+  <div id="confirmModal" class="modal">
+    <div class="modal-inner sm">
+      <p id="confirmMsg" class="confirm-msg"></p>
+      <div class="modal-actions">
+        <button id="confirmCancel" class="btn-secondary">취소</button>
+        <button id="confirmOk" class="btn-primary">확인</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 규칙 모달 -->
   <div id="rulesModal" class="modal">

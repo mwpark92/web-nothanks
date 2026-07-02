@@ -141,6 +141,9 @@ function renderGame(snap) {
 function renderOpponents(snap) {
   const box = $('#opponents');
   const others = snap.players.filter((p) => p.clientId !== state.clientId);
+  // 인원이 많으면 2줄로 균형 있게 배치(한 줄 최대 4명) → 이름 잘림 방지
+  const cols = others.length <= 4 ? others.length : Math.ceil(others.length / 2);
+  box.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   box.innerHTML = others
     .map((p) => {
       const active = snap.currentClientId === p.clientId;
@@ -216,16 +219,22 @@ function renderBanner(snap) {
   }
 }
 
+let wasMyTurn = false;
 function renderActions(snap) {
   const p = me(snap);
   const myTurn = snap.currentClientId === state.clientId && !snap.finished;
   const canPass = myTurn && p && p.chips > 0;
   $('#takeBtn').disabled = !myTurn;
   $('#passBtn').disabled = !canPass;
+  $('.actions').classList.toggle('my-turn', myTurn);
 
   const takeSub = $('#takeSub');
   takeSub.textContent = myTurn && snap.pot > 0 ? `카드 + 칩 ${snap.pot}개` : '카드 가져오기';
   if (myTurn && !canPass) $('#turnBanner').textContent = '칩이 없어요! 받아야 합니다';
+
+  // 내 차례로 새로 바뀌는 순간 진동으로 알림
+  if (myTurn && !wasMyTurn) vibrate(35);
+  wasMyTurn = myTurn;
 }
 
 function renderLog(snap) {
@@ -295,12 +304,52 @@ function leaveRoom() {
   if (state.socket) state.socket.emit('room:leave');
   state.code = null;
   state.room = null;
+  wasMyTurn = false;
   localStorage.removeItem('nt_room');
   showScreen('home');
 }
 
-async function toast(msg) {
-  alert(msg); // 간단한 오류 알림
+// ---------- 인앱 토스트 ----------
+let toastTimer = null;
+function toast(msg, isError = true) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.toggle('err', isError);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// ---------- 커스텀 확인 대화상자 ----------
+function confirmDialog(msg) {
+  return new Promise((resolve) => {
+    const modal = $('#confirmModal');
+    $('#confirmMsg').textContent = msg;
+    modal.classList.add('open');
+    const done = (val) => {
+      modal.classList.remove('open');
+      $('#confirmOk').onclick = null;
+      $('#confirmCancel').onclick = null;
+      modal.onclick = null;
+      resolve(val);
+    };
+    $('#confirmOk').onclick = () => done(true);
+    $('#confirmCancel').onclick = () => done(false);
+    modal.onclick = (e) => { if (e.target === modal) done(false); };
+  });
+}
+
+// ---------- 버튼 처리 중 상태 ----------
+async function withBusy(btn, fn) {
+  if (btn.classList.contains('busy')) return;
+  btn.classList.add('busy');
+  try { return await fn(); }
+  finally { btn.classList.remove('busy'); }
+}
+
+// ---------- 진동 피드백 ----------
+function vibrate(ms) {
+  try { navigator.vibrate?.(ms); } catch { /* 미지원 무시 */ }
 }
 
 // ---------- 세그먼트 ----------
@@ -346,30 +395,32 @@ function init() {
     }));
 
   // 혼자 연습
-  $('#startSoloBtn').addEventListener('click', async () => {
+  $('#startSoloBtn').addEventListener('click', (e) => withBusy(e.currentTarget, async () => {
     rememberName();
     const res = await emit('solo:create', {
       clientId: state.clientId, name: myName(),
       opponents: state.soloOpponents, difficulty: state.soloDifficulty,
     });
     if (!res.ok) toast(res.error);
-  });
+  }));
 
   // 방 만들기 / 참가
-  $('#createRoomBtn').addEventListener('click', async () => {
+  $('#createRoomBtn').addEventListener('click', (e) => withBusy(e.currentTarget, async () => {
     rememberName();
     const res = await emit('room:create', { clientId: state.clientId, name: myName(), difficulty: 'normal' });
     if (!res.ok) toast(res.error);
-  });
+  }));
   $('#joinRoomBtn').addEventListener('click', joinRoom);
   $('#joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
 
-  async function joinRoom() {
-    rememberName();
-    const code = ($('#joinCode').value || '').trim().toUpperCase();
-    if (code.length !== 4) return toast('4자리 방 코드를 입력하세요.');
-    const res = await emit('room:join', { clientId: state.clientId, name: myName(), code });
-    if (!res.ok) toast(res.error);
+  function joinRoom() {
+    return withBusy($('#joinRoomBtn'), async () => {
+      rememberName();
+      const code = ($('#joinCode').value || '').trim().toUpperCase();
+      if (code.length !== 4) return toast('4자리 방 코드를 입력하세요.');
+      const res = await emit('room:join', { clientId: state.clientId, name: myName(), code });
+      if (!res.ok) toast(res.error);
+    });
   }
 
   // 대기실
@@ -379,14 +430,15 @@ function init() {
     try {
       await navigator.clipboard.writeText(url);
       $('#copyCodeBtn').textContent = '복사됨!';
+      toast('초대 링크가 복사되었습니다', false);
       setTimeout(() => ($('#copyCodeBtn').textContent = '코드 복사'), 1500);
-    } catch { toast(`방 코드: ${code}`); }
+    } catch { toast(`방 코드: ${code}`, false); }
   });
   $('#addBotBtn').addEventListener('click', () => emit('room:addBot'));
-  $('#startGameBtn').addEventListener('click', async () => {
+  $('#startGameBtn').addEventListener('click', (e) => withBusy(e.currentTarget, async () => {
     const res = await emit('room:start');
     if (!res.ok) toast(res.error);
-  });
+  }));
   $('#lobbyPlayers').addEventListener('click', (e) => {
     const btn = e.target.closest('.rm-bot');
     if (btn) emit('room:removeBot', { botClientId: btn.dataset.bot });
@@ -395,8 +447,8 @@ function init() {
   // 게임
   $('#takeBtn').addEventListener('click', () => emit('game:take'));
   $('#passBtn').addEventListener('click', () => emit('game:pass'));
-  $('#menuBtn').addEventListener('click', () => {
-    if (confirm('게임에서 나갈까요?')) leaveRoom();
+  $('#menuBtn').addEventListener('click', async () => {
+    if (await confirmDialog('게임에서 나갈까요?')) leaveRoom();
   });
 
   // 결과
