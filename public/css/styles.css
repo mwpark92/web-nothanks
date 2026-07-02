@@ -52,7 +52,13 @@ body {
 .screen.active { display: flex; }
 
 /* ===== 시작 화면 ===== */
-#home, #solo, #online, #lobby { justify-content: center; align-items: center; overflow-y: auto; }
+/* 세로 중앙 정렬은 margin:auto 로 처리 → 내용이 화면(키보드로 축소된 경우 포함)보다
+   길어져도 상단이 잘리지 않고 스크롤 가능 */
+#home, #solo, #online, #lobby { align-items: center; overflow-y: auto; }
+#home .setup-card, #solo .setup-card, #online .setup-card, #lobby .setup-card {
+  margin: auto;
+  flex-shrink: 0;
+}
 .setup-card {
   width: 100%;
   background: var(--panel);
@@ -394,7 +400,8 @@ body {
 .log .hl { color: var(--accent); font-weight: 700; }
 
 /* ===== 결과 화면 ===== */
-#result { justify-content: center; }
+#result { align-items: center; overflow-y: auto; }
+.result-card { margin: auto; flex-shrink: 0; }
 .result-card {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -493,12 +500,15 @@ body {
 }
 .divider span { padding: 0 12px; }
 
-.join-row { display: flex; gap: 8px; }
+.join-row { display: flex; gap: 8px; align-items: stretch; }
 .join-row input {
-  flex: 1; text-transform: uppercase; letter-spacing: 4px;
+  flex: 1 1 auto; min-width: 0; /* flex 항목이 콘텐츠보다 작게 줄 수 있도록 */
+  text-transform: uppercase; letter-spacing: 4px;
   font-weight: 800; text-align: center; font-size: 20px;
 }
-.join-row button { flex-shrink: 0; }
+.join-row input::placeholder { letter-spacing: 4px; }
+/* 참가 버튼: btn-secondary 의 width:100% 를 무효화하고 내용만큼만 차지 */
+.join-row button { flex: 0 0 auto; width: auto; padding: 0 18px; }
 
 .room-code {
   background: var(--bg2);
