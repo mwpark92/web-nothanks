@@ -19,7 +19,8 @@
 
         <div class="field">
           <label>내 이름</label>
-          <input id="playerName" type="text" maxlength="10" placeholder="플레이어" />
+          <input id="playerName" type="text" maxlength="10" placeholder="플레이어"
+            autocomplete="off" enterkeyhint="done" />
         </div>
 
         <button id="toOnlineBtn" class="btn-primary big">🌐 온라인 플레이</button>
@@ -70,7 +71,8 @@
           <label>방 코드로 참가</label>
           <div class="join-row">
             <input id="joinCode" type="text" maxlength="4" placeholder="ABCD"
-              autocomplete="off" autocapitalize="characters" />
+              autocomplete="off" autocapitalize="characters" autocorrect="off"
+              spellcheck="false" enterkeyhint="go" aria-label="방 코드" />
             <button id="joinRoomBtn" class="btn-secondary">참가</button>
           </div>
         </div>
@@ -103,6 +105,10 @@
           <div id="lobbyPlayers" class="lobby-players"></div>
         </div>
 
+        <button id="lobbyChatBtn" class="btn-secondary chat-open" style="display:none">
+          💬 채팅 <span class="badge" id="lobbyChatBadge"></span>
+        </button>
+
         <div class="host-only">
           <button id="addBotBtn" class="btn-secondary">＋ 봇 추가</button>
           <button id="startGameBtn" class="btn-primary big">게임 시작</button>
@@ -116,6 +122,7 @@
       <header class="topbar">
         <button id="menuBtn" class="icon-btn" aria-label="나가기">✕</button>
         <div class="deck-info"><span id="deckCount">24</span>장 남음</div>
+        <button id="chatBtn" class="icon-btn chat-open" aria-label="채팅" style="display:none">💬<span class="badge" id="chatBadge"></span></button>
         <button id="helpBtn" class="icon-btn" aria-label="규칙">?</button>
       </header>
 
@@ -158,6 +165,40 @@
 
   <!-- 연결 상태 배너 -->
   <div id="connBanner" class="conn-banner">연결이 끊겼습니다. 다시 연결 중…</div>
+
+  <!-- 떠오르는 이모티콘 오버레이 -->
+  <div id="emoteOverlay" class="emote-overlay" aria-hidden="true"></div>
+
+  <!-- 채팅 하단 시트 -->
+  <div id="chatSheet" class="sheet">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <span>채팅</span>
+        <button id="chatClose" class="icon-btn" aria-label="닫기">✕</button>
+      </div>
+      <div id="chatMessages" class="chat-messages"></div>
+      <div class="emote-bar" id="emoteBar" aria-label="감정표현"></div>
+      <div class="chat-input-row">
+        <input id="chatInput" type="text" maxlength="200" placeholder="메시지 입력…"
+          autocomplete="off" enterkeyhint="send" />
+        <button id="chatSend" class="btn-primary sm">전송</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- 확인 대화상자 -->
+  <div id="confirmModal" class="modal">
+    <div class="modal-inner sm">
+      <p id="confirmMsg" class="confirm-msg"></p>
+      <div class="modal-actions">
+        <button id="confirmCancel" class="btn-secondary">취소</button>
+        <button id="confirmOk" class="btn-primary">확인</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 규칙 모달 -->
   <div id="rulesModal" class="modal">

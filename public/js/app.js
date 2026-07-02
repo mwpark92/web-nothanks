@@ -1,6 +1,7 @@
 import { groupRuns } from './engine.js';
 
 const $ = (sel) => document.querySelector(sel);
+const EMOTES = ['👍', '😂', '😮', '😢', '🎉', '🔥', '😡', '🤔']; // 서버 허용 목록과 일치
 
 // ---------- 클라이언트 식별자 (재접속용) ----------
 function getClientId() {
@@ -20,6 +21,9 @@ const state = {
   code: null, // 현재 방 코드
   soloOpponents: 2,
   soloDifficulty: 'normal',
+  chatOpen: false,
+  unread: 0,
+  hasChat: false, // 사람이 2명 이상 → 채팅 사용 가능
 };
 
 // ---------- 화면 전환 ----------
@@ -56,6 +60,8 @@ function connect() {
   });
 
   socket.on('room:state', (snap) => onRoomState(snap));
+  socket.on('chat:history', ({ messages }) => renderHistory(messages || []));
+  socket.on('chat:msg', (msg) => onChatMsg(msg));
 }
 
 function emit(event, payload) {
@@ -70,6 +76,8 @@ function onRoomState(snap) {
   state.code = snap.code;
   localStorage.setItem('nt_room', snap.code);
 
+  updateChatAvailability(snap);
+
   if (snap.finished) {
     renderResult(snap);
     showScreen('result');
@@ -80,6 +88,16 @@ function onRoomState(snap) {
     renderLobby(snap);
     showScreen('lobby');
   }
+}
+
+// 사람이 2명 이상일 때만 채팅 노출(솔로에선 숨김)
+function updateChatAvailability(snap) {
+  const humans = snap.players.filter((p) => !p.isBot).length;
+  state.hasChat = humans > 1;
+  const show = state.hasChat ? '' : 'none';
+  $('#chatBtn').style.display = show;
+  $('#lobbyChatBtn').style.display = show;
+  if (!state.hasChat) closeChat();
 }
 
 function me(snap) {
@@ -141,14 +159,19 @@ function renderGame(snap) {
 function renderOpponents(snap) {
   const box = $('#opponents');
   const others = snap.players.filter((p) => p.clientId !== state.clientId);
+  // 인원이 많으면 2줄로 균형 있게 배치(한 줄 최대 4명) → 이름 잘림 방지
+  const cols = others.length <= 4 ? others.length : Math.ceil(others.length / 2);
+  box.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   box.innerHTML = others
     .map((p) => {
       const active = snap.currentClientId === p.clientId;
       const off = !p.isBot && !p.connected;
+      // 상대 칩 개수는 비공개(서버가 null 로 가림) → '?' 로 표시
+      const chipTxt = p.chips == null ? '🪙 ?' : `🪙${p.chips}`;
       return `<div class="opp${active ? ' active' : ''}${off ? ' off' : ''}">
         <div class="opp-head">
           <span class="opp-name">${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
-          <span class="opp-chips">🪙${p.chips}</span>
+          <span class="opp-chips">${chipTxt}</span>
         </div>
         <div class="opp-cards">${runsHtml(p.cards, 'mini') || '<span class="opp-empty">—</span>'}</div>
       </div>`;
@@ -216,16 +239,22 @@ function renderBanner(snap) {
   }
 }
 
+let wasMyTurn = false;
 function renderActions(snap) {
   const p = me(snap);
   const myTurn = snap.currentClientId === state.clientId && !snap.finished;
   const canPass = myTurn && p && p.chips > 0;
   $('#takeBtn').disabled = !myTurn;
   $('#passBtn').disabled = !canPass;
+  $('.actions').classList.toggle('my-turn', myTurn);
 
   const takeSub = $('#takeSub');
   takeSub.textContent = myTurn && snap.pot > 0 ? `카드 + 칩 ${snap.pot}개` : '카드 가져오기';
   if (myTurn && !canPass) $('#turnBanner').textContent = '칩이 없어요! 받아야 합니다';
+
+  // 내 차례로 새로 바뀌는 순간 진동으로 알림
+  if (myTurn && !wasMyTurn) vibrate(35);
+  wasMyTurn = myTurn;
 }
 
 function renderLog(snap) {
@@ -290,17 +319,145 @@ function escapeHtml(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ---------- 채팅 / 이모티콘 ----------
+function openChat() {
+  if (!state.hasChat) return;
+  state.chatOpen = true;
+  state.unread = 0;
+  updateBadges();
+  $('#chatSheet').classList.add('open');
+  scrollChatToBottom();
+  setTimeout(() => $('#chatInput').focus(), 250);
+}
+function closeChat() {
+  state.chatOpen = false;
+  $('#chatSheet').classList.remove('open');
+}
+function updateBadges() {
+  const show = state.unread > 0 && !state.chatOpen;
+  $('#chatBadge').classList.toggle('show', show);
+  $('#lobbyChatBadge').classList.toggle('show', show);
+}
+function scrollChatToBottom() {
+  const box = $('#chatMessages');
+  box.scrollTop = box.scrollHeight;
+}
+function ensureChatNotEmpty() {
+  const box = $('#chatMessages');
+  if (!box.querySelector('.cm')) {
+    box.innerHTML = '<div class="chat-empty">아직 메시지가 없어요.<br>인사를 건네보세요 👋</div>';
+  }
+}
+function renderHistory(messages) {
+  const box = $('#chatMessages');
+  box.innerHTML = '';
+  messages.forEach((m) => appendMessage(m, false));
+  ensureChatNotEmpty();
+  scrollChatToBottom();
+}
+function appendMessage(msg, autoscroll = true) {
+  const box = $('#chatMessages');
+  const empty = box.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  const mine = msg.clientId === state.clientId;
+  const el = document.createElement('div');
+  if (msg.kind === 'emote') {
+    el.className = 'cm emote-line' + (mine ? ' mine' : '');
+    el.innerHTML = `<span class="cm-name">${escapeHtml(msg.name)}</span><span class="cm-emote">${msg.emote}</span>`;
+  } else {
+    el.className = 'cm' + (mine ? ' mine' : '');
+    el.innerHTML = `${mine ? '' : `<span class="cm-name">${escapeHtml(msg.name)}</span>`}<span class="cm-bubble">${escapeHtml(msg.text)}</span>`;
+  }
+  box.appendChild(el);
+  if (autoscroll) scrollChatToBottom();
+}
+function onChatMsg(msg) {
+  appendMessage(msg);
+  if (msg.kind === 'emote') {
+    floatEmote(msg);
+  } else if (!state.chatOpen && msg.clientId !== state.clientId) {
+    state.unread += 1;
+    updateBadges();
+  }
+}
+function floatEmote(msg) {
+  const overlay = $('#emoteOverlay');
+  const el = document.createElement('div');
+  el.className = 'float-emote';
+  el.style.left = (20 + Math.random() * 60) + '%'; // 화면 가로 20~80% 랜덤
+  el.innerHTML = `<div class="fe-emoji">${msg.emote}</div><div class="fe-name">${escapeHtml(msg.name)}</div>`;
+  overlay.appendChild(el);
+  setTimeout(() => el.remove(), 2100);
+}
+function sendChat() {
+  const input = $('#chatInput');
+  const text = input.value;
+  if (!text.trim()) return;
+  state.socket.emit('chat:send', { text });
+  input.value = '';
+  input.focus();
+}
+function sendEmote(emote) {
+  state.socket.emit('chat:emote', { emote });
+  vibrate(15);
+}
+
 // ---------- 방 나가기 ----------
 function leaveRoom() {
   if (state.socket) state.socket.emit('room:leave');
   state.code = null;
   state.room = null;
+  wasMyTurn = false;
+  state.unread = 0;
+  state.hasChat = false;
+  closeChat();
+  updateBadges();
+  $('#chatMessages').innerHTML = '';
   localStorage.removeItem('nt_room');
   showScreen('home');
 }
 
-async function toast(msg) {
-  alert(msg); // 간단한 오류 알림
+// ---------- 인앱 토스트 ----------
+let toastTimer = null;
+function toast(msg, isError = true) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.toggle('err', isError);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// ---------- 커스텀 확인 대화상자 ----------
+function confirmDialog(msg) {
+  return new Promise((resolve) => {
+    const modal = $('#confirmModal');
+    $('#confirmMsg').textContent = msg;
+    modal.classList.add('open');
+    const done = (val) => {
+      modal.classList.remove('open');
+      $('#confirmOk').onclick = null;
+      $('#confirmCancel').onclick = null;
+      modal.onclick = null;
+      resolve(val);
+    };
+    $('#confirmOk').onclick = () => done(true);
+    $('#confirmCancel').onclick = () => done(false);
+    modal.onclick = (e) => { if (e.target === modal) done(false); };
+  });
+}
+
+// ---------- 버튼 처리 중 상태 ----------
+async function withBusy(btn, fn) {
+  if (btn.classList.contains('busy')) return;
+  btn.classList.add('busy');
+  try { return await fn(); }
+  finally { btn.classList.remove('busy'); }
+}
+
+// ---------- 진동 피드백 ----------
+function vibrate(ms) {
+  try { navigator.vibrate?.(ms); } catch { /* 미지원 무시 */ }
 }
 
 // ---------- 세그먼트 ----------
@@ -346,30 +503,32 @@ function init() {
     }));
 
   // 혼자 연습
-  $('#startSoloBtn').addEventListener('click', async () => {
+  $('#startSoloBtn').addEventListener('click', (e) => withBusy(e.currentTarget, async () => {
     rememberName();
     const res = await emit('solo:create', {
       clientId: state.clientId, name: myName(),
       opponents: state.soloOpponents, difficulty: state.soloDifficulty,
     });
     if (!res.ok) toast(res.error);
-  });
+  }));
 
   // 방 만들기 / 참가
-  $('#createRoomBtn').addEventListener('click', async () => {
+  $('#createRoomBtn').addEventListener('click', (e) => withBusy(e.currentTarget, async () => {
     rememberName();
     const res = await emit('room:create', { clientId: state.clientId, name: myName(), difficulty: 'normal' });
     if (!res.ok) toast(res.error);
-  });
+  }));
   $('#joinRoomBtn').addEventListener('click', joinRoom);
   $('#joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
 
-  async function joinRoom() {
-    rememberName();
-    const code = ($('#joinCode').value || '').trim().toUpperCase();
-    if (code.length !== 4) return toast('4자리 방 코드를 입력하세요.');
-    const res = await emit('room:join', { clientId: state.clientId, name: myName(), code });
-    if (!res.ok) toast(res.error);
+  function joinRoom() {
+    return withBusy($('#joinRoomBtn'), async () => {
+      rememberName();
+      const code = ($('#joinCode').value || '').trim().toUpperCase();
+      if (code.length !== 4) return toast('4자리 방 코드를 입력하세요.');
+      const res = await emit('room:join', { clientId: state.clientId, name: myName(), code });
+      if (!res.ok) toast(res.error);
+    });
   }
 
   // 대기실
@@ -379,14 +538,15 @@ function init() {
     try {
       await navigator.clipboard.writeText(url);
       $('#copyCodeBtn').textContent = '복사됨!';
+      toast('초대 링크가 복사되었습니다', false);
       setTimeout(() => ($('#copyCodeBtn').textContent = '코드 복사'), 1500);
-    } catch { toast(`방 코드: ${code}`); }
+    } catch { toast(`방 코드: ${code}`, false); }
   });
   $('#addBotBtn').addEventListener('click', () => emit('room:addBot'));
-  $('#startGameBtn').addEventListener('click', async () => {
+  $('#startGameBtn').addEventListener('click', (e) => withBusy(e.currentTarget, async () => {
     const res = await emit('room:start');
     if (!res.ok) toast(res.error);
-  });
+  }));
   $('#lobbyPlayers').addEventListener('click', (e) => {
     const btn = e.target.closest('.rm-bot');
     if (btn) emit('room:removeBot', { botClientId: btn.dataset.bot });
@@ -395,8 +555,8 @@ function init() {
   // 게임
   $('#takeBtn').addEventListener('click', () => emit('game:take'));
   $('#passBtn').addEventListener('click', () => emit('game:pass'));
-  $('#menuBtn').addEventListener('click', () => {
-    if (confirm('게임에서 나갈까요?')) leaveRoom();
+  $('#menuBtn').addEventListener('click', async () => {
+    if (await confirmDialog('게임에서 나갈까요?')) leaveRoom();
   });
 
   // 결과
@@ -414,6 +574,23 @@ function init() {
   $('#helpBtn').addEventListener('click', openRules);
   $('#closeRules').addEventListener('click', closeRules);
   rulesModal.addEventListener('click', (e) => { if (e.target === rulesModal) closeRules(); });
+
+  // 채팅 / 이모티콘
+  const emoteBar = $('#emoteBar');
+  EMOTES.forEach((e) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = e;
+    b.setAttribute('aria-label', `${e} 보내기`);
+    b.addEventListener('click', () => sendEmote(e));
+    emoteBar.appendChild(b);
+  });
+  $('#chatBtn').addEventListener('click', openChat);
+  $('#lobbyChatBtn').addEventListener('click', openChat);
+  $('#chatClose').addEventListener('click', closeChat);
+  $('#chatSend').addEventListener('click', sendChat);
+  $('#chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+  $('#chatSheet').addEventListener('click', (e) => { if (e.target === $('#chatSheet')) closeChat(); });
 
   // 저장된 방이 있으면 재접속 시도(connect 핸들러에서 처리)
   state.code = localStorage.getItem('nt_room');
