@@ -1,17 +1,25 @@
-import { NoThanksGame, aiDecide, scoreCards, groupRuns } from './engine.js';
-
-const BOT_NAMES = ['앨리스', '밥', '카를로', '다니', '이브', '프랭크'];
-// 봇 행동 사이 딜레이(ms). ?fast=1 로 가속 가능(테스트용)
-const BOT_DELAY = new URLSearchParams(location.search).has('fast') ? 30 : 750;
+import { groupRuns } from './engine.js';
 
 const $ = (sel) => document.querySelector(sel);
 
+// ---------- 클라이언트 식별자 (재접속용) ----------
+function getClientId() {
+  let id = localStorage.getItem('nt_client_id');
+  if (!id) {
+    id = 'c_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    localStorage.setItem('nt_client_id', id);
+  }
+  return id;
+}
+
 const state = {
-  game: null,
-  difficulty: 'normal',
-  opponents: 2,
-  name: '나',
-  busy: false, // 봇 진행 중 입력 잠금
+  clientId: getClientId(),
+  name: localStorage.getItem('nt_name') || '',
+  socket: null,
+  room: null, // 최신 서버 스냅샷
+  code: null, // 현재 방 코드
+  soloOpponents: 2,
+  soloDifficulty: 'normal',
 };
 
 // ---------- 화면 전환 ----------
@@ -20,146 +28,159 @@ function showScreen(id) {
   $('#' + id).classList.add('active');
 }
 
-// ---------- 세그먼트 컨트롤 ----------
-function bindSeg(selector, onChange) {
-  const seg = $(selector);
-  seg.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-    seg.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    onChange(btn.dataset.val);
-  });
+function myName() {
+  return ($('#playerName').value || state.name || '플레이어').trim().slice(0, 10) || '플레이어';
+}
+function rememberName() {
+  state.name = myName();
+  localStorage.setItem('nt_name', state.name);
 }
 
-// ---------- 게임 시작 ----------
-function startGame() {
-  const name = ($('#playerName').value || '나').trim().slice(0, 10) || '나';
-  state.name = name;
-  const players = [{ name, isBot: false }];
-  for (let i = 0; i < state.opponents; i++) {
-    players.push({ name: BOT_NAMES[i], isBot: true });
-  }
-  state.game = new NoThanksGame({ players });
-  state.busy = false;
-  showScreen('game');
-  clearLog();
-  render(true);
-  // 첫 차례가 봇이면 진행
-  loop();
-}
+// ---------- 소켓 통신 ----------
+function connect() {
+  const socket = io();
+  state.socket = socket;
 
-// ---------- 메인 진행 루프 ----------
-function loop() {
-  const game = state.game;
-  if (game.finished) {
-    setTimeout(showResults, 500);
-    return;
-  }
-  const p = game.activePlayer;
-  if (!p.isBot) {
-    // 사람 차례: 입력 대기
-    state.busy = false;
-    render();
-    return;
-  }
-  // 봇 차례
-  state.busy = true;
-  render();
-  setTimeout(() => {
-    const decision = aiDecide(game, game.current, state.difficulty);
-    if (decision === 'take') {
-      const ev = game.take();
-      logAction(ev);
-      render(true);
-    } else {
-      const ev = game.pass();
-      logAction(ev);
-      render();
+  socket.on('connect', () => {
+    $('#connBanner').classList.remove('show');
+    // 방에 있던 중 재접속이면 자동 복귀
+    if (state.code) {
+      socket.emit('room:rejoin', { clientId: state.clientId, code: state.code }, (res) => {
+        if (!res || !res.ok) { state.code = null; localStorage.removeItem('nt_room'); }
+      });
     }
-    loop();
-  }, BOT_DELAY);
+  });
+
+  socket.on('disconnect', () => {
+    if (state.code) $('#connBanner').classList.add('show');
+  });
+
+  socket.on('room:state', (snap) => onRoomState(snap));
 }
 
-// ---------- 사람 행동 ----------
-function humanTake() {
-  if (state.busy || state.game.finished || !state.game.activePlayer || state.game.activePlayer.isBot) return;
-  const ev = state.game.take();
-  logAction(ev);
-  render(true);
-  loop();
-}
-
-function humanPass() {
-  const game = state.game;
-  if (state.busy || game.finished || game.activePlayer.isBot) return;
-  if (!game.canPass()) return;
-  const ev = game.pass();
-  logAction(ev);
-  render();
-  loop();
-}
-
-// ---------- 렌더링 ----------
-function render(dealAnim = false) {
-  const game = state.game;
-  if (!game) return;
-
-  $('#deckCount').textContent = game.cardsRemaining;
-
-  renderOpponents();
-  renderCard(dealAnim);
-  renderPot();
-  renderMe();
-  renderBanner();
-  renderActions();
-}
-
-function renderOpponents() {
-  const game = state.game;
-  const box = $('#opponents');
-  box.innerHTML = '';
-  game.players.forEach((p) => {
-    if (!p.isBot) return;
-    const el = document.createElement('div');
-    el.className = 'opp' + (game.current === p.index && !game.finished ? ' active' : '');
-    el.innerHTML = `
-      <div class="opp-head">
-        <span class="opp-name">${escapeHtml(p.name)}</span>
-        <span class="opp-chips">🪙${p.chips}</span>
-      </div>
-      <div class="opp-cards">${runsHtml(p.cards, 'mini') || '<span class="opp-empty">—</span>'}</div>`;
-    box.appendChild(el);
+function emit(event, payload) {
+  return new Promise((resolve) => {
+    state.socket.emit(event, payload, (res) => resolve(res || { ok: false, error: '응답 없음' }));
   });
 }
 
-function renderCard(dealAnim) {
-  const game = state.game;
+// ---------- 서버 상태 수신 ----------
+function onRoomState(snap) {
+  state.room = snap;
+  state.code = snap.code;
+  localStorage.setItem('nt_room', snap.code);
+
+  if (snap.finished) {
+    renderResult(snap);
+    showScreen('result');
+  } else if (snap.started) {
+    renderGame(snap);
+    showScreen('game');
+  } else {
+    renderLobby(snap);
+    showScreen('lobby');
+  }
+}
+
+function me(snap) {
+  return snap.players.find((p) => p.clientId === state.clientId);
+}
+function amHost(snap) {
+  return snap && snap.hostClientId === state.clientId;
+}
+
+// ---------- 대기실 ----------
+function renderLobby(snap) {
+  $('#roomCode').textContent = snap.code;
+  $('#playerCount').textContent = `${snap.players.length} / ${snap.maxPlayers}`;
+
+  const host = amHost(snap);
+  document.querySelectorAll('.host-only').forEach((el) => (el.style.display = host ? '' : 'none'));
+  document.querySelectorAll('.guest-only').forEach((el) => (el.style.display = host ? 'none' : ''));
+
+  // 난이도 세그먼트 반영
+  $('#lobbyDifficultySeg').querySelectorAll('button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.val === snap.difficulty));
+
+  $('#lobbyPlayers').innerHTML = snap.players
+    .map((p) => {
+      const tags = [];
+      if (p.isHost) tags.push('<span class="tag host">방장</span>');
+      if (p.isBot) tags.push('<span class="tag bot">봇</span>');
+      if (!p.isBot && !p.connected) tags.push('<span class="tag off">접속 끊김</span>');
+      const isMe = p.clientId === state.clientId;
+      const rm = host && p.isBot
+        ? `<button class="rm-bot" data-bot="${p.clientId}">✕</button>` : '';
+      return `<div class="lobby-player${isMe ? ' me-row' : ''}">
+        <span class="lp-name">${escapeHtml(p.name)}${isMe ? ' <span class="you">(나)</span>' : ''}</span>
+        <span class="lp-tags">${tags.join('')}${rm}</span>
+      </div>`;
+    })
+    .join('');
+
+  const startBtn = $('#startGameBtn');
+  if (startBtn) {
+    const enough = snap.players.length >= snap.minPlayers;
+    startBtn.disabled = !enough;
+    startBtn.textContent = enough ? '게임 시작' : `게임 시작 (최소 ${snap.minPlayers}명)`;
+  }
+}
+
+// ---------- 게임 ----------
+function renderGame(snap) {
+  $('#deckCount').textContent = snap.cardsRemaining;
+  renderOpponents(snap);
+  renderCard(snap);
+  renderPot(snap);
+  renderMe(snap);
+  renderBanner(snap);
+  renderActions(snap);
+  renderLog(snap);
+}
+
+function renderOpponents(snap) {
+  const box = $('#opponents');
+  const others = snap.players.filter((p) => p.clientId !== state.clientId);
+  box.innerHTML = others
+    .map((p) => {
+      const active = snap.currentClientId === p.clientId;
+      const off = !p.isBot && !p.connected;
+      return `<div class="opp${active ? ' active' : ''}${off ? ' off' : ''}">
+        <div class="opp-head">
+          <span class="opp-name">${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
+          <span class="opp-chips">🪙${p.chips}</span>
+        </div>
+        <div class="opp-cards">${runsHtml(p.cards, 'mini') || '<span class="opp-empty">—</span>'}</div>
+      </div>`;
+    })
+    .join('');
+}
+
+let lastCard = null;
+function renderCard(snap) {
   const card = $('#currentCard');
   const num = card.querySelector('.card-num');
-  if (game.currentCard == null) {
+  if (snap.currentCard == null) {
     card.classList.add('empty');
     num.textContent = '–';
     card.removeAttribute('data-num');
     return;
   }
   card.classList.remove('empty');
-  num.textContent = game.currentCard;
-  card.setAttribute('data-num', game.currentCard);
-  if (dealAnim) {
+  num.textContent = snap.currentCard;
+  card.setAttribute('data-num', snap.currentCard);
+  if (snap.currentCard !== lastCard) {
     card.classList.remove('deal');
-    void card.offsetWidth; // 리플로우로 애니메이션 재시작
+    void card.offsetWidth;
     card.classList.add('deal');
   }
+  lastCard = snap.currentCard;
 }
 
-function renderPot() {
+function renderPot(snap) {
   const pot = $('#pot');
-  const n = state.game.pot;
-  if (n === 0) {
-    pot.innerHTML = '';
-    return;
-  }
+  const n = snap.pot || 0;
+  if (n === 0) { pot.innerHTML = ''; return; }
   const shown = Math.min(n, 12);
   let html = '';
   for (let i = 0; i < shown; i++) html += '<div class="chip"></div>';
@@ -167,60 +188,92 @@ function renderPot() {
   pot.innerHTML = html;
 }
 
-function renderMe() {
-  const game = state.game;
-  const me = game.players.find((p) => !p.isBot);
+function renderMe(snap) {
+  const p = me(snap);
   const box = $('#me');
-  box.className = 'me' + (game.current === me.index && !game.finished ? ' active' : '');
+  if (!p) { box.innerHTML = ''; return; }
+  const active = snap.currentClientId === p.clientId;
+  box.className = 'me' + (active ? ' active' : '');
   box.innerHTML = `
     <div class="me-head">
-      <span>${escapeHtml(me.name)} <span style="color:var(--muted);font-size:11px">(나)</span></span>
-      <span class="me-chips">🪙 ${me.chips}개</span>
+      <span>${escapeHtml(p.name)} <span class="you">(나)</span></span>
+      <span class="me-chips">🪙 ${p.chips}개</span>
     </div>
-    <div class="me-cards">${runsHtml(me.cards, 'me-card', 'me-run')}</div>`;
+    <div class="me-cards">${runsHtml(p.cards, 'me-card', 'me-run')}</div>`;
 }
 
-function renderBanner() {
-  const game = state.game;
+function renderBanner(snap) {
   const banner = $('#turnBanner');
-  const p = game.activePlayer;
-  if (game.finished) {
-    banner.textContent = '게임 종료';
-    banner.classList.remove('mine');
-    return;
-  }
-  if (p.isBot) {
-    banner.textContent = `${p.name} 고민 중…`;
-    banner.classList.remove('mine');
-  } else {
+  const cur = snap.players.find((p) => p.clientId === snap.currentClientId);
+  const myTurn = snap.currentClientId === state.clientId;
+  banner.classList.toggle('mine', myTurn);
+  if (myTurn) {
     banner.textContent = '내 차례! 받을까, 넘길까?';
-    banner.classList.add('mine');
+  } else if (cur) {
+    banner.textContent = `${cur.name} 차례…`;
+  } else {
+    banner.textContent = '';
   }
 }
 
-function renderActions() {
-  const game = state.game;
-  const p = game.activePlayer;
-  const myTurn = !game.finished && !p.isBot && !state.busy;
-  const takeBtn = $('#takeBtn');
-  const passBtn = $('#passBtn');
-  takeBtn.disabled = !myTurn;
-  passBtn.disabled = !myTurn || !game.canPass();
+function renderActions(snap) {
+  const p = me(snap);
+  const myTurn = snap.currentClientId === state.clientId && !snap.finished;
+  const canPass = myTurn && p && p.chips > 0;
+  $('#takeBtn').disabled = !myTurn;
+  $('#passBtn').disabled = !canPass;
 
   const takeSub = $('#takeSub');
-  if (myTurn && game.pot > 0) {
-    takeSub.textContent = `카드 + 칩 ${game.pot}개`;
+  takeSub.textContent = myTurn && snap.pot > 0 ? `카드 + 칩 ${snap.pot}개` : '카드 가져오기';
+  if (myTurn && !canPass) $('#turnBanner').textContent = '칩이 없어요! 받아야 합니다';
+}
+
+function renderLog(snap) {
+  const ev = snap.lastEvent;
+  if (!ev) { $('#log').innerHTML = ''; return; }
+  const who = ev.clientId === state.clientId ? '내' : ev.name;
+  let msg;
+  if (ev.type === 'take') {
+    const chipTxt = ev.chips > 0 ? ` (+칩 ${ev.chips})` : '';
+    msg = `<span class="hl">${escapeHtml(ev.name)}</span>가 <span class="hl">${ev.card}</span> 카드를 받음${chipTxt}`;
   } else {
-    takeSub.textContent = '카드 가져오기';
+    msg = `<span class="hl">${escapeHtml(ev.name)}</span>가 노 땡스 (칩 1개)`;
   }
-  if (myTurn && !game.canPass()) {
-    $('#turnBanner').textContent = '칩이 없어요! 받아야 합니다';
-  }
+  $('#log').innerHTML = msg;
+}
+
+// ---------- 결과 ----------
+function renderResult(snap) {
+  const rows = snap.standings || [];
+  const meRow = rows.find((r) => r.clientId === state.clientId);
+  const iWon = meRow && meRow.rank === 1;
+  $('#resultTitle').textContent = iWon ? '🎉 승리!' : '게임 종료';
+
+  $('#standings').innerHTML = rows
+    .map((r) => {
+      const cls = ['rank-row'];
+      if (r.rank === 1) cls.push('win');
+      if (r.clientId === state.clientId) cls.push('me-row');
+      const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank;
+      const isMe = r.clientId === state.clientId;
+      return `<div class="${cls.join(' ')}">
+        <div class="rank-badge">${medal}</div>
+        <div class="rank-name">
+          ${escapeHtml(r.name)}${isMe ? ' <span class="you">(나)</span>' : ''}
+          <div class="rank-detail">카드 ${r.cardScore} − 칩 ${r.chips}</div>
+        </div>
+        <div class="rank-score">${r.score}</div>
+      </div>`;
+    })
+    .join('');
+
+  // 방장만 다시 시작 가능
+  $('#againBtn').style.display = amHost(snap) ? '' : 'none';
 }
 
 // ---------- 카드 런 HTML ----------
 function runsHtml(cards, cardClass, runClass) {
-  if (!cards.length) return '';
+  if (!cards || !cards.length) return '';
   const runContainer = runClass || (cardClass === 'mini' ? 'mini-run' : 'me-run');
   return groupRuns(cards)
     .map((run) => {
@@ -232,71 +285,128 @@ function runsHtml(cards, cardClass, runClass) {
     .join('');
 }
 
-// ---------- 로그 ----------
-function clearLog() { $('#log').innerHTML = ''; }
-function logAction(ev) {
-  const game = state.game;
-  const p = game.players[ev.player];
-  const who = p.isBot ? p.name : '내';
-  let msg;
-  if (ev.type === 'take') {
-    const chipTxt = ev.chips > 0 ? ` (+칩 ${ev.chips})` : '';
-    msg = `<span class="hl">${escapeHtml(who)}</span>가 <span class="hl">${ev.card}</span> 카드를 받음${chipTxt}`;
-  } else {
-    msg = `<span class="hl">${escapeHtml(who)}</span>가 노 땡스 (칩 1개)`;
-  }
-  $('#log').innerHTML = msg;
-}
-
-// ---------- 결과 ----------
-function showResults() {
-  const game = state.game;
-  const rows = game.standings();
-  showScreen('result');
-  const winner = rows[0];
-  const meRow = rows.find((r) => !r.isBot);
-  const iWon = winner.rank === meRow.rank;
-  $('#resultTitle').textContent = iWon ? '🎉 승리!' : '게임 종료';
-
-  $('#standings').innerHTML = rows
-    .map((r) => {
-      const cls = ['rank-row'];
-      if (r.rank === 1) cls.push('win');
-      if (!r.isBot) cls.push('me-row');
-      const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank;
-      return `
-        <div class="${cls.join(' ')}">
-          <div class="rank-badge">${medal}</div>
-          <div class="rank-name">
-            ${escapeHtml(r.name)}${!r.isBot ? ' <span style="color:var(--accent2)">(나)</span>' : ''}
-            <div class="rank-detail">카드 ${r.cardScore} − 칩 ${r.chips}</div>
-          </div>
-          <div class="rank-score">${r.score}</div>
-        </div>`;
-    })
-    .join('');
-}
-
-// ---------- 유틸 ----------
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ---------- 이벤트 바인딩 ----------
+// ---------- 방 나가기 ----------
+function leaveRoom() {
+  if (state.socket) state.socket.emit('room:leave');
+  state.code = null;
+  state.room = null;
+  localStorage.removeItem('nt_room');
+  showScreen('home');
+}
+
+async function toast(msg) {
+  alert(msg); // 간단한 오류 알림
+}
+
+// ---------- 세그먼트 ----------
+function bindSeg(selector, onChange) {
+  const seg = $(selector);
+  if (!seg) return;
+  seg.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    seg.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    onChange(btn.dataset.val);
+  });
+}
+
+// ---------- 초기화 ----------
 function init() {
-  bindSeg('#opponentSeg', (v) => { state.opponents = parseInt(v, 10); });
-  bindSeg('#difficultySeg', (v) => { state.difficulty = v; });
+  connect();
 
-  $('#startBtn').addEventListener('click', startGame);
-  $('#againBtn').addEventListener('click', () => showScreen('setup'));
-  $('#takeBtn').addEventListener('click', humanTake);
-  $('#passBtn').addEventListener('click', humanPass);
+  if (state.name) $('#playerName').value = state.name;
 
-  $('#menuBtn').addEventListener('click', () => {
-    if (confirm('게임을 그만두고 시작 화면으로 갈까요?')) showScreen('setup');
+  // URL ?room=CODE 로 들어오면 참가 화면에 코드 채우기
+  const params = new URLSearchParams(location.search);
+  const roomParam = params.get('room');
+
+  bindSeg('#opponentSeg', (v) => { state.soloOpponents = parseInt(v, 10); });
+  bindSeg('#soloDifficultySeg', (v) => { state.soloDifficulty = v; });
+  bindSeg('#lobbyDifficultySeg', async (v) => {
+    if (amHost(state.room)) await emit('room:setDifficulty', { difficulty: v });
   });
 
+  // 홈 네비게이션
+  $('#toSoloBtn').addEventListener('click', () => { rememberName(); showScreen('solo'); });
+  $('#toOnlineBtn').addEventListener('click', () => {
+    rememberName();
+    showScreen('online');
+    if (roomParam) $('#joinCode').value = roomParam.toUpperCase();
+  });
+  document.querySelectorAll('.back').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (b.dataset.back === 'leave') leaveRoom();
+      else showScreen(b.dataset.back);
+    }));
+
+  // 혼자 연습
+  $('#startSoloBtn').addEventListener('click', async () => {
+    rememberName();
+    const res = await emit('solo:create', {
+      clientId: state.clientId, name: myName(),
+      opponents: state.soloOpponents, difficulty: state.soloDifficulty,
+    });
+    if (!res.ok) toast(res.error);
+  });
+
+  // 방 만들기 / 참가
+  $('#createRoomBtn').addEventListener('click', async () => {
+    rememberName();
+    const res = await emit('room:create', { clientId: state.clientId, name: myName(), difficulty: 'normal' });
+    if (!res.ok) toast(res.error);
+  });
+  $('#joinRoomBtn').addEventListener('click', joinRoom);
+  $('#joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
+
+  async function joinRoom() {
+    rememberName();
+    const code = ($('#joinCode').value || '').trim().toUpperCase();
+    if (code.length !== 4) return toast('4자리 방 코드를 입력하세요.');
+    const res = await emit('room:join', { clientId: state.clientId, name: myName(), code });
+    if (!res.ok) toast(res.error);
+  }
+
+  // 대기실
+  $('#copyCodeBtn').addEventListener('click', async () => {
+    const code = state.code || '';
+    const url = `${location.origin}/?room=${code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      $('#copyCodeBtn').textContent = '복사됨!';
+      setTimeout(() => ($('#copyCodeBtn').textContent = '코드 복사'), 1500);
+    } catch { toast(`방 코드: ${code}`); }
+  });
+  $('#addBotBtn').addEventListener('click', () => emit('room:addBot'));
+  $('#startGameBtn').addEventListener('click', async () => {
+    const res = await emit('room:start');
+    if (!res.ok) toast(res.error);
+  });
+  $('#lobbyPlayers').addEventListener('click', (e) => {
+    const btn = e.target.closest('.rm-bot');
+    if (btn) emit('room:removeBot', { botClientId: btn.dataset.bot });
+  });
+
+  // 게임
+  $('#takeBtn').addEventListener('click', () => emit('game:take'));
+  $('#passBtn').addEventListener('click', () => emit('game:pass'));
+  $('#menuBtn').addEventListener('click', () => {
+    if (confirm('게임에서 나갈까요?')) leaveRoom();
+  });
+
+  // 결과
+  $('#againBtn').addEventListener('click', async () => {
+    const res = await emit('room:restart');
+    if (!res.ok) toast(res.error);
+  });
+  $('#exitBtn').addEventListener('click', leaveRoom);
+
+  // 규칙 모달
   const rulesModal = $('#rulesModal');
   const openRules = () => rulesModal.classList.add('open');
   const closeRules = () => rulesModal.classList.remove('open');
@@ -304,6 +414,9 @@ function init() {
   $('#helpBtn').addEventListener('click', openRules);
   $('#closeRules').addEventListener('click', closeRules);
   rulesModal.addEventListener('click', (e) => { if (e.target === rulesModal) closeRules(); });
+
+  // 저장된 방이 있으면 재접속 시도(connect 핸들러에서 처리)
+  state.code = localStorage.getItem('nt_room');
 }
 
 init();
