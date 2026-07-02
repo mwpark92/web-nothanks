@@ -148,10 +148,12 @@ function renderOpponents(snap) {
     .map((p) => {
       const active = snap.currentClientId === p.clientId;
       const off = !p.isBot && !p.connected;
+      // 상대 칩 개수는 비공개(서버가 null 로 가림) → '?' 로 표시
+      const chipTxt = p.chips == null ? '🪙 ?' : `🪙${p.chips}`;
       return `<div class="opp${active ? ' active' : ''}${off ? ' off' : ''}">
         <div class="opp-head">
           <span class="opp-name">${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
-          <span class="opp-chips">🪙${p.chips}</span>
+          <span class="opp-chips">${chipTxt}</span>
         </div>
         <div class="opp-cards">${runsHtml(p.cards, 'mini') || '<span class="opp-empty">—</span>'}</div>
       </div>`;

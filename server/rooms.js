@@ -336,18 +336,22 @@ export class GameServer {
   }
 
   // ---------- 상태 브로드캐스트 ----------
-  snapshot(room) {
+  // 칩(토큰) 개수는 비공개 정보다. 진행 중에는 본인 칩만 내려주고, 남의 칩은
+  // null 로 가려서 클라이언트가 데이터로도 알 수 없게 한다(게임 종료 시 공개).
+  snapshot(room, viewerId = null) {
     const game = room.game;
+    const revealAll = !game || game.finished;
     const seats = room.seats.map((s, i) => {
       const gp = game ? game.players[i] : null;
+      const chipsVisible = revealAll || s.clientId === viewerId;
       return {
         clientId: s.clientId,
         name: s.name,
         isBot: s.isBot,
         connected: s.connected,
         isHost: s.clientId === room.hostClientId,
-        chips: gp ? gp.chips : null,
-        cards: gp ? [...gp.cards] : [],
+        chips: gp && chipsVisible ? gp.chips : null,
+        cards: gp ? [...gp.cards] : [], // 가져간 카드는 공개 정보
         cardScore: gp ? scoreCards(gp.cards) : 0,
       };
     });
@@ -379,7 +383,11 @@ export class GameServer {
   }
 
   broadcast(room) {
-    this.io.to(room.code).emit('room:state', this.snapshot(room));
+    // 뷰어마다 다른 스냅샷(남의 칩 가림)을 보내야 하므로 소켓별로 개별 전송
+    for (const [socketId, info] of this.sockets) {
+      if (info.code !== room.code) continue;
+      this.io.to(socketId).emit('room:state', this.snapshot(room, info.clientId));
+    }
   }
 }
 
